@@ -1,0 +1,105 @@
+Assignment 1: Online Order Processing System
+
+This service handles the backend for an order processing system. It manages a one-to-many relationship between orders and items, persists data in MySQL, and streams updates to Kafka for event-driven workflows.
+
+---------------------------------------------------------------------------------------------------------------
+Tech Stack:
+
+Language: Go (using Gin Gonic)
+Database: MySQL 8.0
+Messaging: Apache Kafka 4.2.0 (KRaft mode)
+
+----------------------------------------------------------------------------------------------------------------
+Database Setup:
+-- Create the Database
+CREATE DATABASE IF NOT EXISTS orderdb;
+USE orderdb;
+
+-- 1. Create Orders Table
+CREATE TABLE IF NOT EXISTS orders (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    customer_id INT NOT NULL,
+    status VARCHAR(50) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 2. Create Order Items Table
+CREATE TABLE IF NOT EXISTS order_items (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    order_id INT NOT NULL,
+    product_id INT NOT NULL,
+    qty INT NOT NULL,
+    FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+);
+
+-- 3. Create Seed Tables (Required for your Service validation)
+CREATE TABLE IF NOT EXISTS customers (id INT PRIMARY KEY, name VARCHAR(100));
+CREATE TABLE IF NOT EXISTS products (id INT PRIMARY KEY, name VARCHAR(100));
+
+-- Add the Seed data
+INSERT IGNORE INTO customers (id, name) VALUES (1, 'Naveen'), (2, 'Raju');
+INSERT IGNORE INTO products (id, name) VALUES (101, 'Keyboard'), (102, 'Mouse');
+
+----------------------------------------------------------------------------------------------------------
+API Testing & Event Verification
+
+I used Postman to verify the 4 required endpoints. Each database action was cross-referenced with the Kafka Console Consumer to ensure real-time event delivery.
+
+1. Create Order (POST /orders)
+Purpose: Saves the order to MySQL and triggers a "New Order" event.
+
+Postman Request:
+
+JSON
+{
+  "customer_id": 1,
+  "items": [{ "product_id": 101, "qty": 2 }]
+}
+Postman Result: 201 Created → {"order_id": 1}
+
+Kafka Verification: {"order_id": 1, "status": "pending"}
+
+2. Get Order Details (GET /orders/{id})
+Purpose: Uses a SQL JOIN to fetch the order header and nested items in one object.
+
+Postman Request: GET http://localhost:8080/orders/1
+
+Postman Result:
+
+JSON
+{
+    "id": 1,
+    "customer_id": 1,
+    "status": "pending",
+    "items": [{ "order_id": 1, "product_id": 101, "qty": 2 }]
+}
+3. Update Status (PUT /orders/{id}/status)
+Purpose: Updates the MySQL record and broadcasts the status change.
+
+Postman Request: PUT http://localhost:8080/orders/1/status
+
+Body: {"status": "confirmed"}
+
+Postman Result: {"message": "status updated successfully"}
+
+Kafka Verification: {"order_id": 1, "status": "confirmed"}
+
+4. List Orders (GET /orders)
+Purpose: Implements Filtering by customer_id and Pagination (Limit/Offset).
+
+Postman Request: GET http://localhost:8080/orders?customer_id=1&limit=5
+
+Postman Result: Returns an array of orders for Customer 1 only, successfully excluding other customers (e.g., Raju).
+
+📡 Live Kafka Terminal Logs
+This is the raw output from the terminal during the integration test, confirming the broker received all events:
+
+Plaintext
+-- Topic: order_created --
+{"order_id": 1, "status": "pending"}
+{"order_id": 2, "status": "pending"}
+{"order_id": 3, "status": "pending"}
+
+-- Topic: order_status_updated --
+{"order_id": 1, "status": "confirmed"}
+{"order_id": 1, "status": "confirmed"}
